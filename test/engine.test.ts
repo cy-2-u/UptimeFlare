@@ -4,7 +4,7 @@ import { Engine } from '../src/engine'
 import { settings } from '../src/config'
 import { freshState, stateKey, type Monitor, type State } from '../src/types'
 import { Kernel, Network } from './kernel'
-import { authenticated, passwordHash } from '../src/auth'
+import { authenticated } from '../src/auth'
 import { parseMonitor } from '../src/monitor'
 
 const monitor: Monitor = { id: 'example', name: '示例', target: 'https://example.com', group: '核心服务', timeout: 3000, intervalMinutes: 10 }
@@ -67,7 +67,7 @@ test('one transient failure is confirmed, then recovery produces no outage', asy
 })
 
 test('editing a target forces an immediate recheck despite the interval gate', async t => {
-  const { storage, network, engine, state } = fixture(t)
+  const { network, engine, state } = fixture(t)
   const cookie = await login(engine)
   await engine.request('POST', '/api/monitors', monitor, cookie, true)
   await engine.run()
@@ -96,7 +96,7 @@ test('failed atomic commit stores nothing and sends nothing; next run recovers',
 })
 
 test('overlapping alarms deduplicate; reads stay responsive and deletion waits', async t => {
-  const { storage, network, engine, state } = fixture(t)
+  const { network, engine, state } = fixture(t)
   const cookie = await login(engine)
   await engine.request('POST', '/api/monitors', monitor, cookie, true)
   let release!: () => void

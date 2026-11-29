@@ -117,12 +117,7 @@ main { max-width: 80rem; margin: 0 auto; padding: 0 1rem 4rem; }
   border-top: 1px solid var(--line);
   color: var(--muted);
   font-size: 14px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1rem;
-  justify-content: space-between;
 }
-.footer-links { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
 
 /* ---- buttons ------------------------------------------------------------- */
 
