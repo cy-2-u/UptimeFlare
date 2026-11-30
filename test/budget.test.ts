@@ -97,3 +97,57 @@ test('a paused (blank-webhook) queue must not re-arm the alarm every second', as
   assert.deepEqual(await storage.get<any[]>('notices'), [])
   assert.equal(network.notices.length, 1)
 })
+
+test('an overflowing notice queue keeps the newest 200 so one write cannot breach the storage wall', async t => {
+  const storage = new Kernel(); t.after(() => storage.close())
+  const network = new Network()
+  const stale = Array.from({ length: 210 }, (_, i) => ({ monitor, up: false, first: false, start: 1, time: i, reason: `old-${String(i).padStart(3, '0')}` }))
+  await storage.put({ notices: stale, monitors: [monitor] })
+  const engine = new Engine(storage, network, { ...settings, webhook: '' })
+  await engine.run()
+  // The queue is trimmed to the newest 200 and the round's state writes still
+  // land — the pre-fix behavior let the queue grow until the DO's 8MB value
+  // wall made every write throw, taking state and lastUpdate down with it.
+  const queue = (await storage.get<any[]>('notices'))!
+  assert.equal(queue.length, 200)
+  assert.equal(queue[0].reason, 'old-010')
+  assert.equal(queue[199].reason, 'old-209')
+  assert.ok(await storage.get('lastUpdate'))
+})
+
+test('a dead webhook consumes nothing: the notice stays queued and rides the next tick', async t => {
+  const storage = new Kernel(); t.after(() => storage.close())
+  const network = new Network()
+  network.hookStatuses = [503]
+  await storage.put({ monitors: [], notices: [{ monitor, up: false, first: true, start: 1, time: 1, reason: 'down' }] })
+  const engine = new Engine(storage, network, settings)
+  const started = network.now()
+  await engine.run()
+  // The failed send is not consumed, and the alarm re-anchors to the tick —
+  // no 1s continuation churn while the webhook is down.
+  assert.equal(network.notices.length, 1)
+  assert.equal(((await storage.get<any[]>('notices')) ?? []).length, 1)
+  assert.equal(storage.alarm, started + 600000)
+  // The moment the webhook recovers, the queued notice delivers.
+  network.hookStatuses = []
+  await engine.run()
+  assert.deepEqual(await storage.get<any[]>('notices'), [])
+  assert.equal(network.notices.length, 2)
+})
+
+test('a mid-batch webhook failure keeps the failed notice and the tail for the continuation round', async t => {
+  const storage = new Kernel(); t.after(() => storage.close())
+  const network = new Network()
+  const stale = Array.from({ length: 12 }, (_, i) => ({ monitor, up: false, first: false, start: 1, time: i, reason: `mid-${String(i).padStart(2, '0')}` }))
+  await storage.put({ notices: stale })
+  network.hookStatuses = [200, 200, 200, 503]
+  const engine = new Engine(storage, network, settings)
+  await engine.run()
+  // Three deliveries land, the fourth fails, and everything from the failure
+  // on — the failed notice included — stays queued for the continuation round.
+  const queue = (await storage.get<any[]>('notices'))!
+  assert.equal(queue.length, 9)
+  assert.equal(queue[0].reason, 'mid-03')
+  assert.equal(network.notices.length, 4)
+  assert.equal(storage.alarm, network.now() + 1000)
+})

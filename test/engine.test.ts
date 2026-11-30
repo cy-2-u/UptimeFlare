@@ -227,6 +227,40 @@ test('settings persist across restart and drive the notification webhook', async
   assert.equal(network.requests.length - racedBefore, 0)
 })
 
+test('a failed settings persist leaves the live config in sync with storage', async t => {
+  const { storage, engine } = fixture(t)
+  const cookie = await login(engine)
+  storage.failWrite = true
+  await assert.rejects(engine.request('PUT', '/api/settings', { title: '坏标题', timeZone: 'UTC', webhook: '' }, cookie, true), /failure/)
+  storage.failWrite = false
+  // The assignment used to happen before the write: a failed persist left the
+  // live config forked ahead of storage until the next restart.
+  const read = await engine.request('GET', '/api/settings', {}, cookie, true)
+  assert.equal((read.data as { title: string }).title, '服务状态')
+})
+
+test('a cold-start settings GET queues behind the constructor load and reports stored values', async t => {
+  const { storage, network, engine } = fixture(t)
+  const cookie = await login(engine)
+  await storage.put({ settings: { title: '存储标题', timeZone: 'UTC', webhook: '' } })
+  // Hold the settings read: without serialization the GET below reads the
+  // factory defaults mid-load — and saving the manage form from that view
+  // would overwrite the live settings with them.
+  const releaseSettings = storage.hold('settings')
+  const cold = new Engine(storage, network, settings)
+  const racedGet = cold.request('GET', '/api/settings', {}, cookie, true)
+  let settledEarly = false
+  const guard = racedGet.then(() => { settledEarly = true }, () => {})
+  // Drain the event loop generously: without the serial lane the GET has every
+  // chance to settle on the factory defaults while the load is still held.
+  for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve))
+  assert.equal(settledEarly, false) // it waited on the serial lane, behind the held load
+  releaseSettings()
+  await guard
+  const read = await racedGet
+  assert.equal((read.data as { title: string }).title, '存储标题')
+})
+
 test('supervisor re-arms missing alarms and health reports stale data honestly', async t => {
   const { storage, network, engine } = fixture(t)
   await storage.put({ monitors: [monitor] })

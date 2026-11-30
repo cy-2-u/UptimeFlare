@@ -84,26 +84,35 @@ export class Engine {
             }
           }
         }))
-        const pending = [...((await this.storage.get<Notice[]>('notices')) ?? []), ...notices]
+        const all = [...((await this.storage.get<Notice[]>('notices')) ?? []), ...notices]
+        // Hard cap on the queue: while sending is paused it grows without bound,
+        // and past the DO's 8MB single-value wall the write starts throwing —
+        // taking the whole round (state and lastUpdate included) down with it,
+        // every round, permanently. Newest 200 survive: 20 replay batches.
+        // Losing the oldest notices beats losing all monitoring.
+        const pending = all.length > 200 ? all.slice(-200) : all
         if (pending.length) changes.notices = pending
         changes.lastUpdate = Math.floor(this.runtime.now() / 1000)
         await this.storage.put(changes)
         // Ten deliveries leave the probe budget below the free-plan 50-subrequest
         // ceiling. An empty webhook keeps the queue for later: rounds still record
         // incidents, but nothing is sent or removed while sending is paused.
-        // Delivery is best-effort: a failed send is caught and the batch is
-        // consumed anyway (crash before removal may re-send; send failure loses
-        // that notice — acceptable for a personal status page).
+        // A failed send stops the batch with its notice still queued — the tail
+        // waits a round-trip instead of being lost, and a webhook that is down
+        // hard consumes nothing (sent stays 0), so the queue simply rides the
+        // next anchored tick. A crash between send and removal may re-send —
+        // duplicates over losses, acceptable for a personal status page.
         const batch = this.config.webhook ? pending.slice(0, 10) : []
+        let sent = 0
         for (const notice of batch) {
-          try { await notify(notice, this.config, this.runtime) }
-          catch (error) { console.error('Notification failed:', error) }
+          try { await notify(notice, this.config, this.runtime); sent++ }
+          catch (error) { console.error('Notification failed:', error); break }
         }
-        if (batch.length) await this.storage.put({ notices: pending.slice(batch.length) })
-        // Continuation is for pending work only: leftover notices (batch was
-        // full) or exhausted probe budget. A paused (blank-webhook) queue must
+        if (sent) await this.storage.put({ notices: pending.slice(sent) })
+        // Continuation is for pending work only: leftover notices or an
+        // exhausted probe budget. A paused (blank-webhook) queue must
         // NOT re-arm the alarm every second — it would burn DO invocations.
-        continuation ||= batch.length > 0 && pending.length > batch.length
+        continuation ||= sent > 0 && pending.length > sent
       } finally {
         // Cadence is anchored to the start; the conditional rewrite only fires when the
         // round actually changed the plan (continuation or a slower-than-tick round).
@@ -157,7 +166,10 @@ export class Engine {
     const admin = await this.storage.get<Credentials>('admin')
     if (!await authenticated(admin, cookie, this.runtime.now())) throw new HttpError('请先登录', 401)
     if (path === '/api/settings') {
-      if (method === 'GET') return { data: this.config }
+      // Queue behind the constructor's settings load: a cold-start GET that
+      // outraced it would report factory defaults — and saving the manage form
+      // from that view would overwrite the live settings with them.
+      if (method === 'GET') return this.serial(async () => ({ data: this.config }))
       if (method === 'PUT') return this.serial(async () => {
         const title = String(input.title ?? '').trim()
         if (!title || title.length > 80) throw new HttpError('标题需要 1 到 80 个字符')
@@ -167,8 +179,11 @@ export class Engine {
         try { new Intl.DateTimeFormat('zh-CN', { timeZone }) } catch { throw new HttpError('时区格式无效（如 Asia/Shanghai 或 UTC）') }
         const webhook = String(input.webhook ?? '').trim()
         if (webhook) try { if (!['http:', 'https:'].includes(new URL(webhook).protocol)) throw Error() } catch { throw new HttpError('通知地址需要是有效的 HTTP 或 HTTPS URL') }
-        this.config = { title, timeZone, webhook }
-        await this.storage.put({ settings: this.config })
+        // Persist first, then cache: if the write fails, the live config must
+        // stay in sync with storage instead of forking ahead of it.
+        const next = { title, timeZone, webhook }
+        await this.storage.put({ settings: next })
+        this.config = next
         return { data: this.config }
       })
       throw new HttpError('不支持的方法', 405)

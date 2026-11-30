@@ -142,7 +142,13 @@ export async function handle(request: Request, env: Env, ctx: ExecutionContext):
     if (['/api/admin', '/api/monitors', '/api/settings'].includes(path)) {
       let input: Record<string, unknown> = {}
       if (request.method !== 'GET') {
-        try { input = await request.json() as Record<string, unknown> }
+        // Anonymous endpoint: bound the body before parsing it. The header
+        // check rejects oversized payloads unread; the length check catches
+        // chunked bodies that hide their size.
+        if (Number(request.headers.get('content-length') ?? 0) > 1_000_000) throw new HttpError('请求体过大', 413)
+        const raw = await request.text()
+        if (raw.length > 1_000_000) throw new HttpError('请求体过大', 413)
+        try { input = JSON.parse(raw) as Record<string, unknown> }
         catch { throw new HttpError('请求 JSON 无效') }
         if (!input || typeof input !== 'object' || Array.isArray(input)) throw new HttpError('请求需要 JSON 对象')
       }

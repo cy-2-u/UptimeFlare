@@ -60,6 +60,9 @@ export class Network implements Runtime {
   time = 1700000000000
   requests: string[] = []
   statuses: number[] = []
+  // Webhook responses mirror `statuses`: tests stage notification failures
+  // (non-200) without touching probe traffic.
+  hookStatuses: number[] = []
   failure?: Error
   active = 0
   maxActive = 0
@@ -78,7 +81,8 @@ export class Network implements Runtime {
       if (this.gate && !url.includes(this.webhook)) await this.gate
       if (this.failure && !url.includes(this.webhook)) throw this.failure
       this.time += 25
-      return new Response('ok', { status: url.includes(this.webhook) ? 200 : this.statuses.shift() ?? 200 })
+      if (url.includes(this.webhook)) return new Response('ok', { status: this.hookStatuses.shift() ?? 200 })
+      return new Response('ok', { status: this.statuses.shift() ?? 200 })
     } finally { this.active-- }
   }
   advance(seconds = 600) { this.time += seconds * 1000 }
