@@ -1,7 +1,7 @@
 import { pushParams } from './config'
 import type { Notice, Settings, Runtime } from './types'
 
-export function message(notice: Notice, timeZone: string) {
+function message(notice: Notice, timeZone: string) {
   const format = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, timeZone })
   const time = format.format(new Date(notice.time * 1000))
   const start = format.format(new Date(notice.start * 1000))

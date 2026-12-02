@@ -261,6 +261,26 @@ test('a cold-start settings GET queues behind the constructor load and reports s
   assert.equal((read.data as { title: string }).title, '存储标题')
 })
 
+test('a recovery between two outages opens a new incident instead of gluing them', async t => {
+  const { storage, network, engine, state } = fixture(t)
+  await storage.put({ monitors: [monitor] })
+  network.statuses = [503, 503]
+  await engine.run()
+  network.advance()
+  network.statuses = [200, 200]
+  await engine.run()
+  network.advance()
+  network.statuses = [502, 502]
+  await engine.run()
+  const incidents = (await state())!.incidents
+  assert.equal(incidents.length, 2)
+  assert.ok(incidents[0].end)
+  assert.equal(incidents[1].end, null)
+  assert.deepEqual(incidents[1].error, ['HTTP 502'])
+  // down + recovery + down again: three distinct notifications.
+  assert.equal(network.notices.length, 3)
+})
+
 test('supervisor re-arms missing alarms and health reports stale data honestly', async t => {
   const { storage, network, engine } = fixture(t)
   await storage.put({ monitors: [monitor] })

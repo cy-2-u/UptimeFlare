@@ -115,6 +115,26 @@ test('an overflowing notice queue keeps the newest 200 so one write cannot breac
   assert.ok(await storage.get('lastUpdate'))
 })
 
+test('a fresh outage jumps the queue: new notices send before the stored backlog', async t => {
+  const storage = new Kernel(); t.after(() => storage.close())
+  const network = new Network()
+  // A paused queue holds 200 old notices; then a new monitor goes down.
+  const stale = Array.from({ length: 200 }, (_, i) => ({ monitor: { ...monitor, id: `old${String(i).padStart(3, '0')}` }, up: false, first: true, start: 1, time: i, reason: `old-${String(i).padStart(3, '0')}` }))
+  const fresh = { ...monitor, id: 'fresh', name: '新站' }
+  await storage.put({ notices: stale, monitors: [fresh] })
+  const engine = new Engine(storage, network, { ...settings, webhook: '' })
+  network.statuses = [503, 503]
+  await engine.run() // paused: the fresh notice joins the queue, nothing sends
+  const queue = (await storage.get<any[]>('notices'))!
+  assert.equal(queue.length, 200)
+  assert.equal(queue[0].monitor.id, 'fresh') // the fresh event keeps a head seat
+  // A replay ships newest-first: the fresh outage must lead batch one, not
+  // wait behind 200 stale notices (its value decays by the minute).
+  const live = new Engine(storage, network, settings)
+  await live.run()
+  assert.ok(network.notices[0].includes(encodeURIComponent('新站')), 'fresh notice must lead batch one')
+})
+
 test('a dead webhook consumes nothing: the notice stays queued and rides the next tick', async t => {
   const storage = new Kernel(); t.after(() => storage.close())
   const network = new Network()

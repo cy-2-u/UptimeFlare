@@ -63,12 +63,12 @@ export class Network implements Runtime {
   // Webhook responses mirror `statuses`: tests stage notification failures
   // (non-200) without touching probe traffic.
   hookStatuses: number[] = []
-  failure?: Error
   active = 0
   maxActive = 0
   gate?: Promise<void>
-  // Notifications ride the configured webhook host; tests swap the webhook via
-  // settings, so the filter tracks any URL that is not a probe target.
+  // Traffic splitting: probe responses follow `statuses`, notification
+  // responses follow `hookStatuses`; the `notices` getter keys off the
+  // factory webhook host.
   webhook = 'timelynotify'
   now = () => this.time
   sleep = async (ms: number) => { this.time += ms }
@@ -79,7 +79,6 @@ export class Network implements Runtime {
     this.maxActive = Math.max(this.maxActive, this.active)
     try {
       if (this.gate && !url.includes(this.webhook)) await this.gate
-      if (this.failure && !url.includes(this.webhook)) throw this.failure
       this.time += 25
       if (url.includes(this.webhook)) return new Response('ok', { status: this.hookStatuses.shift() ?? 200 })
       return new Response('ok', { status: this.statuses.shift() ?? 200 })

@@ -84,13 +84,18 @@ export class Engine {
             }
           }
         }))
-        const all = [...((await this.storage.get<Notice[]>('notices')) ?? []), ...notices]
-        // Hard cap on the queue: while sending is paused it grows without bound,
-        // and past the DO's 8MB single-value wall the write starts throwing —
-        // taking the whole round (state and lastUpdate included) down with it,
-        // every round, permanently. Newest 200 survive: 20 replay batches.
-        // Losing the oldest notices beats losing all monitoring.
-        const pending = all.length > 200 ? all.slice(-200) : all
+        const stored = (await this.storage.get<Notice[]>('notices')) ?? []
+        // New events are fresher than anything queued: they take the head seats,
+        // so a replay ships newest-first and a fresh outage never waits behind
+        // the whole backlog. Trimming keeps every new notice (≤100 per round by
+        // the monitor cap) and pads with the stored tail; with no new events the
+        // stored newest 200 survive — past the DO's 8MB single-value wall the
+        // write would start throwing, taking state and lastUpdate down with it.
+        // Losing the oldest stored notices beats losing all monitoring.
+        const room = Math.max(0, 200 - notices.length)
+        const pending = notices.length
+          ? [...notices, ...(room ? stored.slice(-room) : [])]
+          : stored.length > 200 ? stored.slice(-200) : stored
         if (pending.length) changes.notices = pending
         changes.lastUpdate = Math.floor(this.runtime.now() / 1000)
         await this.storage.put(changes)
