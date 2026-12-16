@@ -73,7 +73,7 @@ export type StatusBoot = {
 }
 
 export function statusPage(boot: StatusBoot) {
-  const total = boot.overallUp + boot.overallDown
+  const total = boot.monitors.length
   const overall = overallState(boot.overallUp, boot.overallDown, boot.stale)
 
   const groups = new Map<string, Monitor[]>()
@@ -94,7 +94,7 @@ export function statusPage(boot: StatusBoot) {
 <div class="card-preview"><div class="card-chrome"><span></span><span></span><span></span><span class="chrome-host">${esc(hostnameOf(monitor.target))}</span></div><div class="card-shot">${shot}</div></div>
 <div class="card-head"><div class="min-w-0"><h3><a href="/m/${esc(monitor.id)}">${esc(monitor.name)}</a></h3><div class="host">${esc(hostnameOf(monitor.target))}</div></div><div class="card-aside"><span class="badge">${esc(monitor.group)}</span><a class="card-detail" href="/m/${esc(monitor.id)}" aria-label="查看${esc(monitor.name)}详情">查看详情 →</a></div></div>
 <div><div class="bars-meta"><span>近 30 天</span><span class="mono" data-percent>—</span></div><div class="bars" data-bars></div></div>
-<div class="card-foot"><span class="dot dot-${status}" data-dot></span><span data-status-label>${STATUS_LABEL[status]}</span><span class="muted" data-ago></span><span class="latency" data-latency>${ping ? `${ping}ms` : '—'}</span></div>
+<div class="card-foot"><span class="dot dot-${status}" data-dot></span><span data-status-label>${STATUS_LABEL[status]}</span><span class="muted" data-ago></span><span class="latency" data-latency>${ping == null ? '—' : `${ping}ms`}</span></div>
 </article>`
   }).join('')}</div></section>`).join('')
 
@@ -107,7 +107,7 @@ export function statusPage(boot: StatusBoot) {
 </div>
 <div class="hero-summary hero-enter">
 <div class="summary-head"><span>运行概况</span><span class="emblem" data-overall-icon>${overall.icon}</span></div>
-<div class="summary-grid"><div><div class="summary-num ok" data-overall-up>${boot.overallUp}</div><div class="summary-label">在线服务</div></div><div><div class="summary-num">${total}</div><div class="summary-label">监测总数</div></div></div>
+<div class="summary-grid"><div><div class="summary-num${boot.overallUp > 0 ? ' ok' : ''}" data-overall-up>${boot.overallUp}</div><div class="summary-label">在线服务</div></div><div><div class="summary-num">${total}</div><div class="summary-label">监测总数</div></div></div>
 <div class="summary-foot">数据更新于 <span data-updated-at>—</span></div>
 </div>
 </section>

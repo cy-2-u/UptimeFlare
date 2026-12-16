@@ -161,6 +161,7 @@ export class Engine {
       // Logout rotates the signing key: with stateless tokens, deleting the
       // cookie alone leaves a copied session valid for its full 30-day TTL.
       if (input.action === 'logout') {
+        if (!await authenticated(admin, cookie, this.runtime.now())) throw new HttpError('请先登录', 401)
         if (admin) await this.storage.put({ admin: { ...admin, sessionKey: random() } })
         return { data: { ok: true }, cookie: sessionCookie('', secure) }
       }

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 // Browser math is tested directly, without maintaining a second implementation.
 // @ts-expect-error the client module intentionally has no build or declaration step
 import { barClass, dayStats } from '../assets/stats.js'
-import { overallState } from '../src/pages'
+import { overallState, statusPage, type StatusBoot } from '../src/pages'
+import type { Monitor } from '../src/types'
 
 test('overall banner: staleness outranks every other tone', () => {
   assert.deepEqual(overallState(3, 0, true), { tone: 'stale', icon: '⏳', label: '监测数据已过期' })
@@ -55,4 +56,19 @@ test('bar classes grade by availability', () => {
   assert.equal(barClass(98.5), 'up-98')
   assert.equal(barClass(96), 'warn')
   assert.equal(barClass(50), 'bad')
+})
+
+test('status page summary counts pending monitors and renders a zero latency honestly', () => {
+  const monitor: Monitor = { id: 'a', name: 'A', target: 'https://a.example', group: '核心服务', timeout: 3000, intervalMinutes: 10 }
+  const boot = (overrides: Partial<StatusBoot>): StatusBoot => ({
+    title: 'T', lastUpdate: 0, stale: false, overallUp: 0, overallDown: 0,
+    monitors: [monitor], up: { a: null }, incident: { a: [] }, startedAt: {}, checkedAt: {}, lastPing: {},
+    ...overrides,
+  })
+  const pending = statusPage(boot({}))
+  assert.ok(pending.includes('class="summary-num" data-overall-up>0</div>'))
+  assert.ok(pending.includes('>1</div><div class="summary-label">监测总数</div>'))
+  const healthy = statusPage(boot({ overallUp: 1, up: { a: true }, lastPing: { a: 0 } }))
+  assert.ok(healthy.includes('class="summary-num ok" data-overall-up>1</div>'))
+  assert.ok(healthy.includes('data-latency>0ms</span>'))
 })

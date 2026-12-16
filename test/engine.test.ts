@@ -168,6 +168,10 @@ test('session does not disclose its signing secret and rejects tampering and exp
   assert.equal(await authenticated(admin, 'status_admin_session=%invalid', network.now()), false)
   const results = await Promise.allSettled([engine.request('POST', '/api/admin', { action: 'setup', username: 'a', password: 'password123' }, '', true), engine.request('POST', '/api/admin', { action: 'setup', username: 'b', password: 'password123' }, '', true)])
   assert.ok(results.every(result => result.status === 'rejected'))
+  // Anonymous callers must not be able to rotate the signing key (or log the
+  // administrator out by replaying an empty logout request).
+  await assert.rejects(engine.request('POST', '/api/admin', { action: 'logout' }, '', true), /登录/)
+  assert.equal((await storage.get<any>('admin')).sessionKey, admin.sessionKey)
   // Logout rotates the signing key: a copied token dies with the session.
   await engine.request('POST', '/api/admin', { action: 'logout' }, cookie, true)
   const rotated = await storage.get<any>('admin')
