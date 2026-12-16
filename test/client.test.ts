@@ -71,4 +71,7 @@ test('status page summary counts pending monitors and renders a zero latency hon
   const healthy = statusPage(boot({ overallUp: 1, up: { a: true }, lastPing: { a: 0 } }))
   assert.ok(healthy.includes('class="summary-num ok" data-overall-up>1</div>'))
   assert.ok(healthy.includes('data-latency>0ms</span>'))
+  const withPreview = statusPage(boot({ overallUp: 1, up: { a: true }, monitors: [{ ...monitor, preview: 'https://img.example/a.png' }] }))
+  assert.ok(withPreview.includes('class="shot-fallback"'))
+  assert.ok(withPreview.includes("this.parentElement.classList.add('shot-failed')"))
 })

@@ -110,7 +110,7 @@ function openDayDialog(day, monitorName) {
       const card = document.createElement('div')
       card.className = 'incident-card'
       card.innerHTML =
-        '<div class="incident-time" style="margin-top:0"><span>' + fmtTimeShort(segment.start) +
+        '<div class="incident-time"><span>' + fmtTimeShort(segment.start) +
         '</span><span class="sep">→</span><span>' + fmtTimeShort(segment.end) + '</span></div><div class="incident-err"></div>'
       $('.incident-err', card).textContent = segment.error
       body.appendChild(card)
@@ -431,12 +431,17 @@ function initDetailPage(bootstrap) {
     spark.innerHTML =
       '<svg viewBox="0 0 ' + width + ' ' + height + '" preserveAspectRatio="none">' +
       '<defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1">' +
-      '<stop offset="0%" stop-color="#2e7d5b" stop-opacity="0.16"/><stop offset="100%" stop-color="#2e7d5b" stop-opacity="0"/></linearGradient></defs>' +
+      '<stop offset="0%" stop-color="#2f8a64" stop-opacity="0.24"/><stop offset="100%" stop-color="#2f8a64" stop-opacity="0"/></linearGradient></defs>' +
+      '<g class="spark-grid">' +
+      '<line x1="' + padX + '" x2="' + (width - padX) + '" y1="' + padTop + '" y2="' + padTop + '"/>' +
+      '<line x1="' + padX + '" x2="' + (width - padX) + '" y1="' + ((padTop + height - padBottom) / 2).toFixed(1) + '" y2="' + ((padTop + height - padBottom) / 2).toFixed(1) + '"/>' +
+      '<line x1="' + padX + '" x2="' + (width - padX) + '" y1="' + (height - padBottom) + '" y2="' + (height - padBottom) + '"/>' +
+      '</g>' +
       '<path d="' + line + ' L' + (width - padX) + ',' + (height - padBottom) + ' L' + padX + ',' + (height - padBottom) + ' Z" fill="url(#sg)"/>' +
-      '<path d="' + line + '" fill="none" stroke="#2e7d5b" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>' +
+      '<path d="' + line + '" fill="none" stroke="#2b705a" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>' +
       '<g data-hover display="none">' +
-      '<line x1="0" x2="0" y1="' + padTop + '" y2="' + (height - padBottom) + '" stroke="#2e7d5b" stroke-opacity="0.3" stroke-width="1" vector-effect="non-scaling-stroke"/>' +
-      '<circle r="3.5" fill="#2e7d5b" stroke="#fffefa" stroke-width="2"/></g></svg>' +
+      '<line x1="0" x2="0" y1="' + padTop + '" y2="' + (height - padBottom) + '" stroke="#2b705a" stroke-opacity="0.32" stroke-width="1" vector-effect="non-scaling-stroke"/>' +
+      '<circle r="3.5" fill="#2b705a" stroke="#f8fcfa" stroke-width="2"/></g></svg>' +
       '<div class="spark-tip" hidden></div>' +
       '<div class="spark-axis"><span>12 小时前</span><span>现在</span></div>'
 
@@ -663,7 +668,7 @@ function initManagePage(bootstrap) {
       intervalDropdown.value = monitor.intervalMinutes
       timeoutDropdown.value = String(monitor.timeout / 1000)
       setMessage('正在编辑「' + monitor.name + '」，修改不会影响历史数据。')
-      form.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      $('[data-form-title]').scrollIntoView({ behavior: 'smooth', block: 'start' })
     })
   })
   cancelButton.addEventListener('click', clearEditMode)

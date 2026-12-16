@@ -36,7 +36,8 @@ export function layout(opts: { title: string; site: string; isAdmin: boolean; ma
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#f4f3ee">
+<meta name="theme-color" content="#e9f0ec">
+<meta name="color-scheme" content="light">
 <title>${esc(opts.title)}</title>
 <link rel="icon" href="/favicon.svg">
 <link rel="stylesheet" href="/app.css">
@@ -86,7 +87,7 @@ export function statusPage(boot: StatusBoot) {
     const preview = monitor.preview || (monitor.target.startsWith('https://') ? `https://image.thum.io/get/width/1200/${monitor.target}` : '')
     const host = hostnameOf(monitor.target)
     const shot = preview
-      ? `<a class="shot-link" href="${esc(monitor.statusPageLink || monitor.target)}" target="_blank" rel="noopener noreferrer"><img src="${esc(preview)}" alt="${esc(monitor.name)}" loading="lazy"><span class="shot-open" aria-hidden="true">访问网站 ↗</span></a>`
+      ? `<a class="shot-link" href="${esc(monitor.statusPageLink || monitor.target)}" target="_blank" rel="noopener noreferrer"><img src="${esc(preview)}" alt="${esc(monitor.name)}" loading="lazy" onerror="this.parentElement.classList.add('shot-failed')"><span class="shot-fallback" aria-hidden="true">${esc(host)}</span><span class="shot-open" aria-hidden="true">访问网站 ↗</span></a>`
       : `<div class="shot-empty">${esc(host)}</div>`
     const ping = boot.lastPing[monitor.id]
     return `<article class="card" data-monitor="${esc(monitor.id)}">
@@ -100,9 +101,9 @@ export function statusPage(boot: StatusBoot) {
   }).join('')}</div></section>`).join('')
 
   return `<section class="hero">
-<div>
-<h1 class="hero-title">${esc(boot.title)}</h1>
+<div class="hero-main">
 <div class="overall${overall.tone ? ' ' + overall.tone : ''}"><span class="status-dot${overall.tone ? ' ' + overall.tone : ''}" data-overall-dot></span><span data-overall-text>${overall.label}</span></div>
+<h1 class="hero-title">${esc(boot.title)}</h1>
 <div class="hero-actions"><button type="button" class="btn ghost sm" data-open-incidents>历史故障</button></div>
 </div>
 <aside class="hero-summary">
@@ -113,11 +114,11 @@ export function statusPage(boot: StatusBoot) {
 </section>
 <div class="groups">${cards}</div>
 <dialog class="dlg" id="day-dialog">
-<div class="dlg-head"><div><div class="dlg-sub" data-day-sub></div><div class="dlg-title" data-day-title>当日故障</div></div><button type="button" class="dlg-close" aria-label="关闭">✕</button></div>
+<div class="dlg-head"><div><div class="dlg-sub" data-day-sub></div><div class="dlg-title" data-day-title>当日故障</div></div><button type="button" class="dlg-close" aria-label="关闭">×</button></div>
 <div class="dlg-body" data-day-body></div>
 </dialog>
 <dialog class="dlg" id="history-dialog">
-<div class="dlg-head"><div><div class="dlg-sub">历史记录</div><div class="dlg-title">历史故障</div></div><button type="button" class="dlg-close" aria-label="关闭">✕</button></div>
+<div class="dlg-head"><div><div class="dlg-sub">历史记录</div><div class="dlg-title">历史故障</div></div><button type="button" class="dlg-close" aria-label="关闭">×</button></div>
 <div class="dlg-body" data-history-body></div>
 </dialog>`
 }
