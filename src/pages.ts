@@ -12,16 +12,15 @@ const CHEV = `<svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentC
 const BRAND = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>`
 
 const STATUS_LABEL: Record<string, string> = { up: '运行正常', down: '宕机', pending: '等待检查' }
-const groupIcon = (group: string) => group.includes('基础') ? '🖥' : group.includes('AI') ? '☁' : group.includes('工具') ? '🧰' : '🗔'
 
 // Staleness outranks everything: an "all good" banner built from expired
 // data is a lie. Exported so tests cover the exact tone matrix.
 export function overallState(up: number, down: number, stale: boolean) {
-  if (stale && up + down > 0) return { tone: 'stale', icon: '⏳', label: '监测数据已过期' }
-  if (up + down === 0) return { tone: '', icon: '⏳', label: '暂无监测数据' }
-  if (up === 0) return { tone: 'bad', icon: '✖', label: '全部服务不可用' }
-  if (down === 0) return { tone: 'ok', icon: '✔', label: '全部服务运行正常' }
-  return { tone: 'warn', icon: '⚠', label: `${down} / ${up + down} 个服务出现故障` }
+  if (stale && up + down > 0) return { tone: 'stale', label: '监测数据已过期' }
+  if (up + down === 0) return { tone: '', label: '暂无监测数据' }
+  if (up === 0) return { tone: 'bad', label: '全部服务不可用' }
+  if (down === 0) return { tone: 'ok', label: '全部服务运行正常' }
+  return { tone: 'warn', label: `${down} / ${up + down} 个服务出现故障` }
 }
 
 // Page shell. `title` is the per-page document title; `site` is the brand name
@@ -37,6 +36,7 @@ export function layout(opts: { title: string; site: string; isAdmin: boolean; ma
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f4f3ee">
 <title>${esc(opts.title)}</title>
 <link rel="icon" href="/favicon.svg">
 <link rel="stylesheet" href="/app.css">
@@ -47,8 +47,6 @@ export function layout(opts: { title: string; site: string; isAdmin: boolean; ma
 <a href="/" class="brand"><span class="brand-mark" aria-hidden="true">${BRAND}</span><span>${esc(opts.site)}</span></a>
 <nav class="topnav">${nav}</nav>
 </header>
-<div class="orb orb-a" aria-hidden="true"></div>
-<div class="orb orb-b" aria-hidden="true"></div>
 <main>${content}</main>
 <footer class="footer"><p>© ${new Date().getFullYear()} ${esc(opts.site)} · 持续监测</p></footer>
 </div>
@@ -83,33 +81,35 @@ export function statusPage(boot: StatusBoot) {
     groups.get(name)!.push(monitor)
   }
 
-  const cards = [...groups.entries()].map(([name, monitors]) => `<section><div class="group-head"><div class="group-mark">${groupIcon(name)}</div><h2>${esc(name)}</h2></div><div class="cards">${monitors.map(monitor => {
+  const cards = [...groups.entries()].map(([name, monitors]) => `<section><div class="group-head"><h2>${esc(name)}</h2><span class="group-count">${monitors.length}</span></div><div class="cards">${monitors.map(monitor => {
     const status = boot.up[monitor.id] == null ? 'pending' : boot.up[monitor.id] ? 'up' : 'down'
     const preview = monitor.preview || (monitor.target.startsWith('https://') ? `https://image.thum.io/get/width/1200/${monitor.target}` : '')
+    const host = hostnameOf(monitor.target)
     const shot = preview
-      ? `<a href="${esc(monitor.statusPageLink || monitor.target)}" target="_blank" rel="noopener noreferrer"><img src="${esc(preview)}" alt="${esc(monitor.name)}" loading="lazy"></a>`
-      : `<div class="shot-empty">☁</div>`
+      ? `<a class="shot-link" href="${esc(monitor.statusPageLink || monitor.target)}" target="_blank" rel="noopener noreferrer"><img src="${esc(preview)}" alt="${esc(monitor.name)}" loading="lazy"></a>`
+      : `<div class="shot-empty">${esc(host)}</div>`
     const ping = boot.lastPing[monitor.id]
     return `<article class="card" data-monitor="${esc(monitor.id)}">
-<div class="card-preview"><div class="card-chrome"><span></span><span></span><span></span><span class="chrome-host">${esc(hostnameOf(monitor.target))}</span></div><div class="card-shot">${shot}</div></div>
-<div class="card-head"><div class="min-w-0"><h3><a href="/m/${esc(monitor.id)}">${esc(monitor.name)}</a></h3><div class="host">${esc(hostnameOf(monitor.target))}</div></div><div class="card-aside"><span class="badge">${esc(monitor.group)}</span><a class="card-detail" href="/m/${esc(monitor.id)}" aria-label="查看${esc(monitor.name)}详情">查看详情 →</a></div></div>
+<div class="card-preview"><div class="card-shot">${shot}</div></div>
+<div class="card-body">
+<div class="card-head"><div class="min-w-0"><h3><a href="/m/${esc(monitor.id)}">${esc(monitor.name)}</a></h3><div class="host">${esc(host)}</div></div><div class="card-aside"><span class="badge">${esc(monitor.group)}</span><a class="card-detail" href="/m/${esc(monitor.id)}" aria-label="查看${esc(monitor.name)}详情">查看详情 →</a></div></div>
 <div><div class="bars-meta"><span>近 30 天</span><span class="mono" data-percent>—</span></div><div class="bars" data-bars></div></div>
 <div class="card-foot"><span class="dot dot-${status}" data-dot></span><span data-status-label>${STATUS_LABEL[status]}</span><span class="muted" data-ago></span><span class="latency" data-latency>${ping == null ? '—' : `${ping}ms`}</span></div>
+</div>
 </article>`
   }).join('')}</div></section>`).join('')
 
   return `<section class="hero">
-<div class="hero-enter">
-<div class="pulse-chip"><span class="pulse-dot${overall.tone ? ' ' + overall.tone : ''}" data-overall-dot></span><span>持续监测中</span></div>
+<div>
 <h1 class="hero-title">${esc(boot.title)}</h1>
-<div class="overall${overall.tone ? ' ' + overall.tone : ''}"><span data-overall-icon>${overall.icon}</span><span data-overall-text>${overall.label}</span></div>
-<div class="hero-actions"><button type="button" class="btn ghost sm" data-open-incidents>🕘 历史故障</button></div>
+<div class="overall${overall.tone ? ' ' + overall.tone : ''}"><span class="status-dot${overall.tone ? ' ' + overall.tone : ''}" data-overall-dot></span><span data-overall-text>${overall.label}</span></div>
+<div class="hero-actions"><button type="button" class="btn ghost sm" data-open-incidents>历史故障</button></div>
 </div>
-<div class="hero-summary hero-enter">
-<div class="summary-head"><span>运行概况</span><span class="emblem" data-overall-icon>${overall.icon}</span></div>
+<aside class="hero-summary">
+<div class="summary-head">运行概况</div>
 <div class="summary-grid"><div><div class="summary-num${boot.overallUp > 0 ? ' ok' : ''}" data-overall-up>${boot.overallUp}</div><div class="summary-label">在线服务</div></div><div><div class="summary-num">${total}</div><div class="summary-label">监测总数</div></div></div>
 <div class="summary-foot">数据更新于 <span data-updated-at>—</span></div>
-</div>
+</aside>
 </section>
 <div class="groups">${cards}</div>
 <dialog class="dlg" id="day-dialog">
@@ -133,8 +133,8 @@ export function detailPage(boot: DetailBoot | null, id: string) {
   return `<div class="detail-wrap"><a href="/" class="back">← 返回状态页</a>
 <article class="detail-card">
 <div class="detail-head">
-<div class="detail-title"><span class="emblem-sm${isUp ? '' : ' bad'}" data-detail-icon>${isUp ? '✔' : '✖'}</span><div><div class="detail-name">${esc(boot.monitor.name)}${boot.monitor.statusPageLink ? `<a href="${esc(boot.monitor.statusPageLink)}" target="_blank" rel="noopener noreferrer" class="ext" aria-label="访问站点">↗</a>` : ''}</div><p class="muted">${esc(host)}</p></div></div>
-<div class="detail-badges"><span class="badge" data-detail-status>${isUp ? '运行正常' : '宕机'}</span><span class="badge" data-detail-uptime>总可用率 —</span><span class="badge" data-detail-ago>— 前检查</span></div>
+<div class="detail-title"><div><div class="detail-name">${esc(boot.monitor.name)}${boot.monitor.statusPageLink ? `<a href="${esc(boot.monitor.statusPageLink)}" target="_blank" rel="noopener noreferrer" class="ext" aria-label="访问站点">↗</a>` : ''}</div><p class="muted">${esc(host)}</p></div></div>
+<div class="detail-badges"><span class="badge${isUp ? ' ok' : ' bad'}" data-detail-status>${isUp ? '运行正常' : '宕机'}</span><span class="badge" data-detail-uptime>总可用率 —</span><span class="badge" data-detail-ago>— 前检查</span></div>
 </div>
 <section><h3 class="sec-title">可用率历史（90 天）</h3><div class="bars wide" data-bars></div></section>
 <section><h3 class="sec-title">响应时间（近 12 小时）</h3><div class="sparkline" data-sparkline></div></section>
@@ -191,7 +191,7 @@ export function managePage(monitors: Monitor[], settings: { title: string; timeZ
 export function loginPage(hasAdmin: boolean) {
   const isSetup = !hasAdmin
   return `<div class="login-wrap"><a href="/" class="back">← 返回状态页</a>
-<section class="login-card hero-enter">
+<section class="login-card">
 <h1>${isSetup ? '设置管理员' : '管理员登录'}</h1>
 <p class="muted">${isSetup ? '创建账号，开始管理站点。' : '登录你的管理账号。'}</p>
 <form class="form" id="login-form" data-has-admin="${hasAdmin}">

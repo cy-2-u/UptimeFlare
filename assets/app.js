@@ -57,7 +57,7 @@ function renderBars(container, incidents, startedAt, nowSec, days, monitorName) 
     tip.className = 'tip'
     tip.innerHTML =
       '<b>' + fmtDate(day.dayStart) + (day.percent === -1 ? ' · 无数据' : ' · ' + day.percent.toFixed(2) + '%') + '</b>' +
-      (day.downTime > 0 ? '<br><span style="color:#fda4af;font-weight:600">宕机 ' + fmtDuration(day.downTime) + '</span><br><span style="opacity:0.7">点击查看详情</span>' : '')
+      (day.downTime > 0 ? '<br><span class="tip-down">宕机 ' + fmtDuration(day.downTime) + '</span><br><span class="tip-hint">点击查看详情</span>' : '')
     bar.appendChild(tip)
     // Keep the tooltip inside the viewport: measure on hover and shift the
     // centered bubble when it would overflow the shell.
@@ -111,7 +111,7 @@ function openDayDialog(day, monitorName) {
       card.className = 'incident-card'
       card.innerHTML =
         '<div class="incident-time" style="margin-top:0"><span>' + fmtTimeShort(segment.start) +
-        '</span><span style="color:#cbd5e1">→</span><span>' + fmtTimeShort(segment.end) + '</span></div><div class="incident-err"></div>'
+        '</span><span class="sep">→</span><span>' + fmtTimeShort(segment.end) + '</span></div><div class="incident-err"></div>'
       $('.incident-err', card).textContent = segment.error
       body.appendChild(card)
     })
@@ -214,11 +214,11 @@ function renderHistory(bootstrap) {
   const filtered = historyState.monitor ? found.filter(item => item.monitorId === historyState.monitor) : found
 
   const list = document.createElement('div')
-  list.style.cssText = 'display:flex;flex-direction:column;gap:12px'
+  list.className = 'incident-list'
   if (filtered.length === 0) {
     const none = document.createElement('p')
     none.className = 'empty-state'
-    none.textContent = '这个月没有故障记录 🎉'
+    none.textContent = '这个月没有故障记录。'
     list.appendChild(none)
   } else {
     const perPage = 20
@@ -231,9 +231,9 @@ function renderHistory(bootstrap) {
       // Monitor names are data, never markup — same contract as the server's
       // esc(). Only static strings and formatted numbers ride innerHTML.
       card.innerHTML =
-        '<div class="incident-head"><div class="incident-name"><span class="dot ' + (ongoing ? 'dot-down' : 'dot-pending') + '"></span><span data-inc-name></span></div><span class="badge">' + (ongoing ? '进行中' : '已恢复') + '</span></div>' +
-        '<div class="incident-time"><span>' + fmtTime(incident.start) + '</span><span style="color:#cbd5e1">→</span><span>' +
-        (ongoing ? '进行中' : fmtTime(incident.end)) + '</span><span style="color:#cbd5e1">|</span><span>' + fmtDuration(incident.duration) + '</span></div>'
+        '<div class="incident-head"><div class="incident-name"><span class="dot ' + (ongoing ? 'dot-down' : 'dot-pending') + '"></span><span data-inc-name></span></div><span class="badge' + (ongoing ? ' bad' : '') + '">' + (ongoing ? '进行中' : '已恢复') + '</span></div>' +
+        '<div class="incident-time"><span>' + fmtTime(incident.start) + '</span><span class="sep">→</span><span>' +
+        (ongoing ? '进行中' : fmtTime(incident.end)) + '</span><span class="sep">·</span><span>' + fmtDuration(incident.duration) + '</span></div>'
       $('[data-inc-name]', card).textContent = incident.monitorName
       incident.errors.forEach(err => {
         const div = document.createElement('div')
@@ -245,14 +245,14 @@ function renderHistory(bootstrap) {
     })
     if (totalPages > 1) {
       const pager = document.createElement('div')
-      pager.style.cssText = 'display:flex;justify-content:center;align-items:center;gap:8px;padding-top:8px'
+      pager.className = 'pager'
       const prevBtn = document.createElement('button')
       prevBtn.className = 'btn ghost sm'
       prevBtn.textContent = '‹'
       prevBtn.disabled = historyState.page <= 1
       prevBtn.addEventListener('click', () => { historyState.page -= 1; renderHistory(bootstrap) })
       const label = document.createElement('span')
-      label.style.cssText = 'font-size:12px;color:#64748b'
+      label.className = 'pager-label'
       label.textContent = historyState.page + ' / ' + totalPages
       const nextBtn = document.createElement('button')
       nextBtn.className = 'btn ghost sm'
@@ -281,23 +281,18 @@ function initStatusPage(bootstrap) {
     const stale = lastUpdateSec > 0 && bootstrap.monitors.length > 0 && overallUp + overallDown > 0 && Date.now() / 1000 - lastUpdateSec > STALE_AFTER_SEC
     let tone = 'ok'
     let label = '全部服务运行正常'
-    let glyph = '✔'
     if (stale) {
       tone = 'stale'
       label = '监测数据已过期'
-      glyph = '⏳'
     } else if (overallUp === 0 && overallDown === 0) {
       tone = ''
       label = '暂无监测数据'
-      glyph = '⏳'
     } else if (overallUp === 0) {
       tone = 'bad'
       label = '全部服务不可用'
-      glyph = '✖'
     } else if (overallDown > 0) {
       tone = 'warn'
       label = overallDown + ' / ' + (overallUp + overallDown) + ' 个服务出现故障'
-      glyph = '⚠'
     }
     const text = $('[data-overall-text]')
     if (text) {
@@ -305,8 +300,7 @@ function initStatusPage(bootstrap) {
       if (text.parentElement) text.parentElement.className = 'overall' + (tone ? ' ' + tone : '')
     }
     const dot = $('[data-overall-dot]')
-    if (dot) dot.className = 'pulse-dot' + (tone ? ' ' + tone : '')
-    $$('[data-overall-icon]').forEach(el => { el.textContent = glyph })
+    if (dot) dot.className = 'status-dot' + (tone ? ' ' + tone : '')
     const up = $('[data-overall-up]')
     if (up) {
       up.textContent = overallUp
@@ -336,7 +330,7 @@ function initStatusPage(bootstrap) {
     if (percent) {
       const value = totals.totalMonitorTime > 0 ? (((totals.totalMonitorTime - totals.totalDownTime) / totals.totalMonitorTime) * 100).toFixed(2) : '—'
       percent.textContent = value
-      if (value !== '—') percent.innerHTML += '<span style="color:#94a3b8">%</span>'
+      if (value !== '—') percent.innerHTML += '<span class="pct-unit">%</span>'
     }
   })
 
@@ -380,7 +374,7 @@ function initStatusPage(bootstrap) {
           if (summary.latency == null) return
           const latency = $('[data-latency]', card)
           latency.textContent = summary.latency + 'ms'
-          latency.style.color = summary.latency > 500 ? '#d97706' : '#334155'
+          latency.classList.toggle('slow', summary.latency > 500)
         })
         paintOverall()
         paintAgo()
@@ -412,6 +406,13 @@ function initDetailPage(bootstrap) {
 
   // Sparkline with hover crosshair + tooltip.
   const spark = $('[data-sparkline]')
+  if (spark && latencies.length < 2) {
+    spark.classList.add('is-empty')
+    const note = document.createElement('p')
+    note.className = 'empty-state'
+    note.textContent = latencies.length === 0 ? '暂无响应时间数据。' : '完成下一次检查后显示响应曲线。'
+    spark.appendChild(note)
+  }
   if (spark && latencies.length >= 2) {
     const width = 720
     const height = 180
@@ -430,14 +431,14 @@ function initDetailPage(bootstrap) {
     spark.innerHTML =
       '<svg viewBox="0 0 ' + width + ' ' + height + '" preserveAspectRatio="none">' +
       '<defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1">' +
-      '<stop offset="0%" stop-color="#14b8a6" stop-opacity="0.28"/><stop offset="100%" stop-color="#14b8a6" stop-opacity="0"/></linearGradient></defs>' +
+      '<stop offset="0%" stop-color="#2e7d5b" stop-opacity="0.16"/><stop offset="100%" stop-color="#2e7d5b" stop-opacity="0"/></linearGradient></defs>' +
       '<path d="' + line + ' L' + (width - padX) + ',' + (height - padBottom) + ' L' + padX + ',' + (height - padBottom) + ' Z" fill="url(#sg)"/>' +
-      '<path d="' + line + '" fill="none" stroke="#0d9488" stroke-width="2" vector-effect="non-scaling-stroke"/>' +
+      '<path d="' + line + '" fill="none" stroke="#2e7d5b" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>' +
       '<g data-hover display="none">' +
-      '<line x1="0" x2="0" y1="' + padTop + '" y2="' + (height - padBottom) + '" stroke="#0d9488" stroke-opacity="0.35" stroke-width="1" vector-effect="non-scaling-stroke"/>' +
-      '<circle r="4" fill="#0d9488" stroke="#fff" stroke-width="2"/></g></svg>' +
+      '<line x1="0" x2="0" y1="' + padTop + '" y2="' + (height - padBottom) + '" stroke="#2e7d5b" stroke-opacity="0.3" stroke-width="1" vector-effect="non-scaling-stroke"/>' +
+      '<circle r="3.5" fill="#2e7d5b" stroke="#fffefa" stroke-width="2"/></g></svg>' +
       '<div class="spark-tip" hidden></div>' +
-      '<div style="position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-between;font-size:10px;color:#94a3b8"><span>12 小时前</span><span>现在</span></div>'
+      '<div class="spark-axis"><span>12 小时前</span><span>现在</span></div>'
 
     const svg = $('svg', spark)
     const hoverGroup = $('[data-hover]', spark)
@@ -469,7 +470,7 @@ function initDetailPage(bootstrap) {
       tip.textContent = ''
       tip.appendChild(document.createTextNode(point.ping + 'ms '))
       const time = document.createElement('span')
-      time.style.cssText = 'opacity:0.7;font-weight:400'
+      time.className = 'tip-time'
       time.textContent = fmtTimeShort(point.time)
       tip.appendChild(time)
       tip.style.left = (cx / width) * 100 + '%'
@@ -596,7 +597,7 @@ function initManagePage(bootstrap) {
       const name = document.createElement('span')
       name.textContent = group
       const tag = document.createElement('span')
-      tag.style.cssText = 'color:#94a3b8;font-size:12px'
+      tag.className = 'menu-tag'
       tag.textContent = '已有分组'
       button.appendChild(name)
       button.appendChild(tag)
