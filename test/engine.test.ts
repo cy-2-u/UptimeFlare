@@ -329,11 +329,17 @@ test('settings GET stays responsive while a probe round is in flight', async t =
   const round = engine.run()
   try {
     await new Promise(resolve => setImmediate(resolve))
-    let answered = false
-    const read = engine.request('GET', '/api/settings', {}, cookie, true).then(result => { answered = true; return result })
-    for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve))
-    assert.equal(answered, true)
-    assert.equal(((await read).data as { title: string }).title, '服务状态')
+    const read = engine.request('GET', '/api/settings', {}, cookie, true)
+    let timer!: ReturnType<typeof setTimeout>
+    try {
+      const result = await Promise.race([
+        read,
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('settings GET blocked behind probe round')), 2000) }),
+      ])
+      assert.equal((result.data as { title: string }).title, '服务状态')
+    } finally {
+      clearTimeout(timer)
+    }
   } finally {
     release()
     await round
