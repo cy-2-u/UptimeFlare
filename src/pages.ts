@@ -117,7 +117,7 @@ export function statusPage(boot: StatusBoot) {
 <div class="dlg-body" data-day-body></div>
 </dialog>
 <dialog class="dlg" id="history-dialog">
-<div class="dlg-head"><div><div class="dlg-sub">History</div><div class="dlg-title">历史故障</div></div><button type="button" class="dlg-close" aria-label="关闭">✕</button></div>
+<div class="dlg-head"><div><div class="dlg-sub">历史记录</div><div class="dlg-title">历史故障</div></div><button type="button" class="dlg-close" aria-label="关闭">✕</button></div>
 <div class="dlg-body" data-history-body></div>
 </dialog>`
 }
@@ -165,7 +165,7 @@ export function managePage(monitors: Monitor[], settings: { title: string; timeZ
 </div>
 <label class="field"><span>访问链接</span><input name="statusPageLink" placeholder="留空使用网站地址" inputmode="url"></label>
 <div class="form-actions"><button type="submit" class="btn primary" data-submit>保存站点</button><button type="button" class="btn ghost hidden" data-cancel-edit>取消</button></div>
-<p class="form-message" data-message></p>
+<p class="form-message" data-message role="status" aria-live="polite"></p>
 </form>
 </div>
 <div>
@@ -183,7 +183,7 @@ export function managePage(monitors: Monitor[], settings: { title: string; timeZ
 </div>
 <label class="field"><span>通知地址</span><input name="webhook" value="${esc(settings.webhook)}" placeholder="https://…（留空则不通知）"></label>
 <button type="submit" class="btn primary" data-settings-submit>保存设置</button>
-<p class="form-message" data-settings-message></p>
+<p class="form-message" data-settings-message role="status" aria-live="polite"></p>
 </form>
 </section></div>`
 }
@@ -198,7 +198,7 @@ export function loginPage(hasAdmin: boolean) {
 <label class="field"><span>账号</span><input name="username" autocomplete="username"></label>
 <label class="field"><span>密码</span><input name="password" type="password" autocomplete="${isSetup ? 'new-password' : 'current-password'}"></label>
 <button type="submit" class="btn primary wide" data-submit>${isSetup ? '创建管理员' : '登录'}</button>
-<p class="form-message" data-message></p>
+<p class="form-message" data-message role="status" aria-live="polite"></p>
 </form>
 </section></div>`
 }

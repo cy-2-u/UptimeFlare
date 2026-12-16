@@ -419,6 +419,7 @@ dialog.dlg {
   padding: 0;
   width: min(42rem, calc(100vw - 2rem));
   max-height: min(80vh, 56rem);
+  overflow: auto;
   background: #f8fafc;
   box-shadow: 0 24px 70px rgba(15, 23, 42, 0.25);
 }
@@ -619,6 +620,7 @@ dialog.dlg::backdrop { background: rgba(15, 23, 42, 0.3); backdrop-filter: blur(
 .field > input,
 .field > .relative,
 .field > .dropdown { margin-top: 0.5rem; }
+.field .relative input { padding-right: 2.875rem; }
 .field input:focus { border-color: var(--faint); background: #fff; }
 .field-row { display: grid; gap: 1rem; }
 @media (min-width: 640px) { .field-row { grid-template-columns: 1fr 1fr; } }

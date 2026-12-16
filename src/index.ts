@@ -23,6 +23,7 @@ export class MonitorScheduler extends DurableObject<Env> {
     }
   }
   health() { return this.engine.health() }
+  title() { return this.engine.title() }
   supervise() { return this.engine.supervise() }
   async request(method: string, path: string, input: Record<string, unknown>, cookie: string, secure: boolean) {
     try {
@@ -57,12 +58,17 @@ async function page(request: Request, env: Env, ctx: ExecutionContext, path: str
     try { return JSON.parse((await backend.request('GET', '/api/admin', {}, cookie, secure)).body) as AdminInfo }
     catch { return null }
   }
+  const siteTitle = async () => {
+    try { return await backend.title() } catch { return settings.title }
+  }
   if (path === '/manage') {
     // The monitors call is itself the auth check — no separate admin probe.
     const result = await backend.request('GET', '/api/monitors', {}, cookie, secure)
     if (result.status !== 200) return redirect('/login')
     const monitors = (JSON.parse(result.body) as { monitors: Monitor[] }).monitors
-    const settingsData = JSON.parse((await backend.request('GET', '/api/settings', {}, cookie, secure)).body) as { title: string; timeZone: string; webhook: string }
+    const settingsResult = await backend.request('GET', '/api/settings', {}, cookie, secure)
+    if (settingsResult.status !== 200) return redirect('/login')
+    const settingsData = JSON.parse(settingsResult.body) as { title: string; timeZone: string; webhook: string }
     const boot = { timeoutOptions: TIMEOUT_OPTIONS, intervalOptions: INTERVAL_OPTIONS, monitors: monitors.map(toTarget) }
     return html(layout({ title: '站点管理', site: settingsData.title, isAdmin: true, manage: true, boot }, managePage(monitors, settingsData)), 'private, no-store')
   }
@@ -73,10 +79,8 @@ async function page(request: Request, env: Env, ctx: ExecutionContext, path: str
     if (admin?.isAuthenticated === true) return redirect('/manage')
     const hasAdmin = admin?.hasAdmin === true
     // /api/settings requires a session — the /login visitor by definition has
-    // none. The snapshot returns the live title without any auth.
-    let siteTitle = settings.title
-    try { siteTitle = (await backend.snapshot()).data!.title } catch { /* fresh DO without monitors: factory title stands */ }
-    return html(layout({ title: hasAdmin ? '管理员登录' : '设置管理员', site: siteTitle, isAdmin: false, login: true }, loginPage(hasAdmin)), 'private, no-store')
+    // none. A lightweight title read returns the live title without auth.
+    return html(layout({ title: hasAdmin ? '管理员登录' : '设置管理员', site: await siteTitle(), isAdmin: false, login: true }, loginPage(hasAdmin)), 'private, no-store')
   }
 
   // / and /m/:id — anonymous visitors share one edge-cached render; a valid
@@ -92,7 +96,7 @@ async function page(request: Request, env: Env, ctx: ExecutionContext, path: str
   const result = await backend.snapshot(id)
   if (result.error) {
     if (result.error.status !== 404) throw new HttpError(result.error.message, result.error.status)
-    return html(layout({ title: '未找到监测项', site: settings.title, isAdmin }, detailPage(null, id ?? '')), 'private, no-store', 404)
+    return html(layout({ title: '未找到监测项', site: await siteTitle(), isAdmin }, detailPage(null, id ?? '')), 'private, no-store', 404)
   }
   const snap = result.data!
   if (id) {
@@ -193,7 +197,8 @@ export async function handle(request: Request, env: Env, ctx: ExecutionContext):
     return response
   } catch (error) {
     console.error(error)
-    return json({ error: error instanceof Error ? error.message : '服务暂不可用' }, error instanceof HttpError ? error.status : 500, { 'cache-control': 'no-store' })
+    const status = error instanceof HttpError ? error.status : 500
+    return json({ error: error instanceof HttpError ? error.message : '服务暂不可用' }, status, { 'cache-control': 'no-store' })
   }
 }
 export default { fetch: handle, scheduled: (_event: ScheduledController, env: Env) => stub(env).supervise() } satisfies ExportedHandler<Env>

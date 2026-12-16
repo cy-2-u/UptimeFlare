@@ -8,6 +8,7 @@ import { barClass, dayStats } from './stats.js'
 
 const $ = (sel, root) => (root || document).querySelector(sel)
 const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel))
+const STALE_AFTER_SEC = 1500
 const CHEV_SVG = '<svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6l4.5 4.5L12.5 6"/></svg>'
 
 // ---- formatting -----------------------------------------------------------
@@ -277,7 +278,7 @@ function initStatusPage(bootstrap) {
   function paintOverall() {
     // Staleness outranks everything — an "all good" built from expired data
     // is a lie. lastUpdateSec stays live via the /api/data poll.
-    const stale = lastUpdateSec > 0 && bootstrap.monitors.length > 0 && Date.now() / 1000 - lastUpdateSec > 1500
+    const stale = lastUpdateSec > 0 && bootstrap.monitors.length > 0 && overallUp + overallDown > 0 && Date.now() / 1000 - lastUpdateSec > STALE_AFTER_SEC
     let tone = 'ok'
     let label = '全部服务运行正常'
     let glyph = '✔'
@@ -362,8 +363,6 @@ function initStatusPage(bootstrap) {
         overallUp = data.up
         overallDown = data.down
         lastUpdateSec = data.updatedAt || lastUpdateSec
-        paintOverall()
-        paintAgo()
         data.monitors && Object.keys(data.monitors).forEach(id => {
           const card = $('[data-monitor="' + id + '"]')
           const summary = data.monitors[id]
@@ -377,16 +376,14 @@ function initStatusPage(bootstrap) {
               if (statusLabel) statusLabel.textContent = status === 'up' ? '运行正常' : status === 'down' ? '宕机' : '等待检查'
             }
           }
-          const agoEl = $('[data-ago]', card)
-          if (agoEl && summary.checked) {
-            bootstrap.checkedAt[id] = summary.checked
-            agoEl.textContent = fmtAgo(summary.checked) + '前检查'
-          }
+          if (summary.checked) bootstrap.checkedAt[id] = summary.checked
           if (summary.latency == null) return
           const latency = $('[data-latency]', card)
           latency.textContent = summary.latency + 'ms'
           latency.style.color = summary.latency > 500 ? '#d97706' : '#334155'
         })
+        paintOverall()
+        paintAgo()
         pending = Object.values(data.monitors || {}).some(summary => summary.up == null)
       }
     } catch (e) {
@@ -575,8 +572,12 @@ function initManagePage(bootstrap) {
 
   const groups = Array.from(new Set(['核心服务'].concat(bootstrap.monitors.map(monitor => monitor.group))))
 
-  const intervalDropdown = setupDropdown($('[data-interval-box]'), bootstrap.intervalOptions.map(minutes => ({ value: String(minutes), label: minutes + ' 分钟' })), () => {})
-  const timeoutDropdown = setupDropdown($('[data-timeout-box]'), bootstrap.timeoutOptions.map(seconds => ({ value: String(seconds), label: seconds + ' 秒' })), () => {})
+  // Keep values supplied by the API (e.g. 4.5s timeout or 40-min interval)
+  // selectable, so opening edit never silently rounds them to a preset.
+  const intervalChoices = Array.from(new Set(bootstrap.intervalOptions.concat(bootstrap.monitors.map(monitor => monitor.intervalMinutes)))).sort((a, b) => a - b)
+  const timeoutChoices = Array.from(new Set(bootstrap.timeoutOptions.concat(bootstrap.monitors.map(monitor => monitor.timeout / 1000)))).sort((a, b) => a - b)
+  const intervalDropdown = setupDropdown($('[data-interval-box]'), intervalChoices.map(minutes => ({ value: String(minutes), label: minutes + ' 分钟' })), () => {})
+  const timeoutDropdown = setupDropdown($('[data-timeout-box]'), timeoutChoices.map(seconds => ({ value: String(seconds), label: seconds + ' 秒' })), () => {})
 
   // Group suggestion popup.
   const groupBox = $('[data-group-box]', form)
@@ -659,7 +660,7 @@ function initManagePage(bootstrap) {
       form.elements.preview.value = monitor.preview || ''
       form.elements.statusPageLink.value = monitor.statusPageLink && monitor.statusPageLink !== monitor.target ? monitor.statusPageLink : ''
       intervalDropdown.value = monitor.intervalMinutes
-      timeoutDropdown.value = String(Math.round(monitor.timeout / 1000))
+      timeoutDropdown.value = String(monitor.timeout / 1000)
       setMessage('正在编辑「' + monitor.name + '」，修改不会影响历史数据。')
       form.scrollIntoView({ behavior: 'smooth', block: 'start' })
     })
@@ -670,6 +671,7 @@ function initManagePage(bootstrap) {
     event.preventDefault()
     if (loading) return
     loading = true
+    submitButton.disabled = true
     setMessage('')
     const payload = {
       name: form.elements.name.value,
@@ -677,7 +679,7 @@ function initManagePage(bootstrap) {
       group: form.elements.group.value,
       preview: form.elements.preview.value,
       statusPageLink: form.elements.statusPageLink.value,
-      timeout: Number(timeoutDropdown.value) * 1000,
+      timeout: Math.round(Number(timeoutDropdown.value) * 1000),
       intervalMinutes: Number(intervalDropdown.value),
     }
     if (editingId) payload.id = editingId
@@ -693,6 +695,7 @@ function initManagePage(bootstrap) {
     } catch (error) {
       setMessage(error.message)
       loading = false
+      submitButton.disabled = false
     }
   })
 
@@ -700,6 +703,7 @@ function initManagePage(bootstrap) {
     let armed = false
     let timer = null
     button.addEventListener('click', async () => {
+      if (loading) return
       if (!armed) {
         armed = true
         button.textContent = '确认删除？'
@@ -712,7 +716,6 @@ function initManagePage(bootstrap) {
         return
       }
       clearTimeout(timer)
-      if (loading) return
       loading = true
       try {
         const res = await fetch('/api/monitors', {
@@ -737,8 +740,12 @@ function initManagePage(bootstrap) {
   const settingsForm = $('#settings-form')
   if (settingsForm) {
     const settingsMessage = $('[data-settings-message]', settingsForm)
+    const settingsSubmit = $('[data-settings-submit]', settingsForm)
     settingsForm.addEventListener('submit', async event => {
       event.preventDefault()
+      if (loading) return
+      loading = true
+      settingsSubmit.disabled = true
       settingsMessage.textContent = ''
       settingsMessage.classList.remove('show')
       try {
@@ -757,6 +764,8 @@ function initManagePage(bootstrap) {
       } catch (error) {
         settingsMessage.textContent = error.message
         settingsMessage.classList.add('show')
+        loading = false
+        settingsSubmit.disabled = false
       }
     })
   }
@@ -767,8 +776,13 @@ function initManagePage(bootstrap) {
 function initLoginPage() {
   const form = $('#login-form')
   if (!form) return
+  const submitButton = $('[data-submit]', form)
+  let loading = false
   form.addEventListener('submit', async event => {
     event.preventDefault()
+    if (loading) return
+    loading = true
+    submitButton.disabled = true
     const message = $('[data-message]', form)
     try {
       const res = await fetch('/api/admin', {
@@ -786,6 +800,8 @@ function initLoginPage() {
     } catch (error) {
       message.textContent = error.message
       message.classList.add('show')
+      loading = false
+      submitButton.disabled = false
     }
   })
 }
@@ -795,12 +811,13 @@ function initLoginPage() {
 document.addEventListener('click', event => {
   const target = event.target.closest('[data-action="logout"]')
   if (!target) return
+  target.disabled = true
   fetch('/api/admin', {
     method: 'POST',
     credentials: 'include',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ action: 'logout' }),
-  }).then(() => {
+  }).catch(() => undefined).finally(() => {
     location.assign('/')
   })
 })

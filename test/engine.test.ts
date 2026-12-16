@@ -306,13 +306,18 @@ test('a cold-start snapshot waits for the constructor settings load before readi
   const releaseSettings = storage.hold('settings')
   const cold = new Engine(storage, network, settings)
   const pending = cold.snapshot()
+  const pendingTitle = cold.title()
   let settledEarly = false
+  let titleEarly = false
   const guard = pending.then(() => { settledEarly = true }, () => {})
+  const titleGuard = pendingTitle.then(() => { titleEarly = true }, () => {})
   for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve))
   assert.equal(settledEarly, false)
+  assert.equal(titleEarly, false)
   releaseSettings()
-  await guard
+  await Promise.all([guard, titleGuard])
   assert.equal((await pending).title, '存储标题')
+  assert.equal(await pendingTitle, '存储标题')
 })
 
 test('settings GET stays responsive while a probe round is in flight', async t => {

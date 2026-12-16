@@ -133,6 +133,10 @@ export class Engine {
     void task.finally(() => { if (this.running === task) this.running = undefined }).catch(() => undefined)
     return task
   }
+  async title() {
+    await this.ready
+    return this.config.title
+  }
   async snapshot(id?: string, full = id !== undefined) {
     await this.ready
     const monitors = await this.monitors()
