@@ -597,6 +597,7 @@ dialog.dlg::backdrop { background: rgba(15, 23, 42, 0.3); backdrop-filter: blur(
   backdrop-filter: blur(8px);
   box-shadow: 0 20px 60px rgba(15, 23, 42, 0.08);
 }
+.manage-card + .manage-card { margin-top: 1.5rem; }
 .manage-grid { display: grid; gap: 2rem; }
 @media (min-width: 1024px) { .manage-grid { grid-template-columns: 0.95fr 1.05fr; } }
 .form-title { font-size: 1.5rem; font-weight: 600; letter-spacing: -0.04em; }
