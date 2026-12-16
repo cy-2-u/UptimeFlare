@@ -348,6 +348,9 @@ main { max-width: 80rem; margin: 0 auto; padding: 0 1rem 4rem; }
 .card-head h3 a { color: inherit; }
 .card-head h3 a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .card-head .host { margin-top: 4px; font-family: ui-monospace, monospace; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-aside { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex-shrink: 0; }
+.card-detail { font-size: 12px; font-weight: 600; color: #0d9488; white-space: nowrap; }
+.card-detail:hover { color: #0f766e; text-decoration: underline; text-underline-offset: 3px; }
 
 .bars-meta { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; font-weight: 500; color: var(--muted); }
 .bars { display: flex; align-items: flex-end; justify-content: space-between; gap: 3px; height: 24px; }
