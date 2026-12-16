@@ -86,7 +86,7 @@ export function statusPage(boot: StatusBoot) {
     const preview = monitor.preview || (monitor.target.startsWith('https://') ? `https://image.thum.io/get/width/1200/${monitor.target}` : '')
     const host = hostnameOf(monitor.target)
     const shot = preview
-      ? `<a class="shot-link" href="${esc(monitor.statusPageLink || monitor.target)}" target="_blank" rel="noopener noreferrer"><img src="${esc(preview)}" alt="${esc(monitor.name)}" loading="lazy"></a>`
+      ? `<a class="shot-link" href="${esc(monitor.statusPageLink || monitor.target)}" target="_blank" rel="noopener noreferrer"><img src="${esc(preview)}" alt="${esc(monitor.name)}" loading="lazy"><span class="shot-open" aria-hidden="true">访问网站 ↗</span></a>`
       : `<div class="shot-empty">${esc(host)}</div>`
     const ping = boot.lastPing[monitor.id]
     return `<article class="card" data-monitor="${esc(monitor.id)}">
