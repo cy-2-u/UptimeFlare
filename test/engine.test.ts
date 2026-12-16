@@ -49,7 +49,7 @@ test('complete user journey: setup, add, check, failure, change, recovery, edit,
   const restarted = new Engine(storage, network, settings)
   assert.equal((await restarted.snapshot(monitor.id)).monitors[0].name, '改名')
   assert.equal((await restarted.snapshot(monitor.id)).monitors[0].incidents.length, 1)
-  await storage.put({ notices: [{ monitor, up: false, first: false, start: network.now() / 1000, time: network.now() / 1000, reason: 'queued' }] })
+  await storage.put({ notices: [{ monitor, up: false, start: network.now() / 1000, time: network.now() / 1000, reason: 'queued' }] })
   await restarted.request('DELETE', '/api/monitors', { id: monitor.id }, cookie, true)
   assert.deepEqual(await storage.get('notices'), [])
   assert.equal((await restarted.snapshot()).monitors.length, 0)
@@ -216,7 +216,7 @@ test('settings persist across restart and drive the notification webhook', async
   // nothing leaves — not even to the factory webhook — once settings (blank
   // webhook) win. A constructor that skipped the serialized load would send
   // the queued notice via the factory webhook and fail this zero-request bar.
-  await storage.put({ monitors: [], notices: [{ monitor, up: false, first: true, start: network.now() / 1000, time: network.now() / 1000, reason: 'held' }] })
+  await storage.put({ monitors: [], notices: [{ monitor, up: false, start: network.now() / 1000, time: network.now() / 1000, reason: 'held' }] })
   const releaseSettings = storage.hold('settings')
   const raced = new Engine(storage, network, settings)
   const racedBefore = network.requests.length
@@ -261,6 +261,25 @@ test('a cold-start settings GET queues behind the constructor load and reports s
   assert.equal((read.data as { title: string }).title, '存储标题')
 })
 
+test('configuring a webhook wakes a paused queue instead of waiting for the next tick', async t => {
+  const { storage, network, engine } = fixture(t)
+  const cookie = await login(engine)
+  await engine.request('PUT', '/api/settings', { title: '服务状态', timeZone: 'UTC', webhook: '' }, cookie, true)
+  await storage.put({ notices: [{ monitor, up: false, start: 1, time: 1, reason: 'paused' }] })
+  network.advance(600)
+  await engine.run() // blank webhook: queue stays put, alarm stays on the tick
+  assert.equal(network.notices.length, 0)
+  assert.equal(((await storage.get<any[]>('notices')) ?? []).length, 1)
+  network.advance(600)
+  const before = network.now()
+  await engine.request('PUT', '/api/settings', { title: '服务状态', timeZone: 'UTC', webhook: 'https://hook.example.com/abc' }, cookie, true)
+  assert.ok(storage.alarm! <= before + 2000)
+  network.webhook = 'hook.example.com'
+  await engine.run()
+  assert.deepEqual(await storage.get<any[]>('notices'), [])
+  assert.equal(network.notices.length, 1)
+})
+
 test('a recovery between two outages opens a new incident instead of gluing them', async t => {
   const { storage, network, engine, state } = fixture(t)
   await storage.put({ monitors: [monitor] })
@@ -279,6 +298,70 @@ test('a recovery between two outages opens a new incident instead of gluing them
   assert.deepEqual(incidents[1].error, ['HTTP 502'])
   // down + recovery + down again: three distinct notifications.
   assert.equal(network.notices.length, 3)
+})
+
+test('a cold-start snapshot waits for the constructor settings load before reading the title', async t => {
+  const { storage, network } = fixture(t)
+  await storage.put({ settings: { title: '存储标题', timeZone: 'UTC', webhook: '' }, monitors: [] })
+  const releaseSettings = storage.hold('settings')
+  const cold = new Engine(storage, network, settings)
+  const pending = cold.snapshot()
+  let settledEarly = false
+  const guard = pending.then(() => { settledEarly = true }, () => {})
+  for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve))
+  assert.equal(settledEarly, false)
+  releaseSettings()
+  await guard
+  assert.equal((await pending).title, '存储标题')
+})
+
+test('settings GET stays responsive while a probe round is in flight', async t => {
+  const { storage, network, engine } = fixture(t)
+  const cookie = await login(engine)
+  await storage.put({ monitors: [monitor] })
+  let release!: () => void
+  network.gate = new Promise<void>(resolve => { release = resolve })
+  const round = engine.run()
+  try {
+    await new Promise(resolve => setImmediate(resolve))
+    let answered = false
+    const read = engine.request('GET', '/api/settings', {}, cookie, true).then(result => { answered = true; return result })
+    for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve))
+    assert.equal(answered, true)
+    assert.equal(((await read).data as { title: string }).title, '服务状态')
+  } finally {
+    release()
+    await round
+  }
+})
+
+test('snapshot exposes latency for the status API without an id filter', async t => {
+  const { storage, network, engine } = fixture(t)
+  const now = Math.floor(network.now() / 1000)
+  const state = { ...freshState(), startedAt: now - 100, checkedAt: now, up: true, latency: [{ time: now, ping: 12 }] }
+  await storage.put({ monitors: [monitor], [stateKey(monitor.id)]: state })
+  assert.equal((await engine.snapshot()).monitors[0].latency, undefined)
+  assert.deepEqual((await engine.snapshot(undefined, true)).monitors[0].latency, [{ time: now, ping: 12 }])
+  assert.deepEqual((await engine.snapshot(monitor.id)).monitors[0].latency, [{ time: now, ping: 12 }])
+})
+
+test('repeated error changes in one ongoing incident are capped instead of growing without bound', async t => {
+  const { storage, network, engine, state } = fixture(t)
+  await storage.put({ monitors: [monitor] })
+  network.statuses = [503, 503]
+  await engine.run()
+  for (let i = 0; i < 150; i++) {
+    network.advance()
+    network.statuses = [500 + (i % 2), 500 + (i % 2)]
+    await engine.run()
+  }
+  const incident = (await state())!.incidents.at(-1)!
+  assert.equal(incident.end, null)
+  assert.equal(incident.start.length, 100)
+  assert.equal(incident.error.length, 100)
+  assert.equal(incident.error[0], 'HTTP 503')
+  assert.equal((await state())!.error, 'HTTP 501') // latest error still surfaces on the card
+  assert.equal(network.notices.length, 1) // still one down notice for the incident
 })
 
 test('supervisor re-arms missing alarms and health reports stale data honestly', async t => {

@@ -1,5 +1,8 @@
 import { HttpError, type Monitor, type Notice, type Runtime, type State } from './types'
 
+const DAY = 86400
+const MAX_ERROR_SEGMENTS = 100
+
 const text = (value: unknown) => String(value ?? '').trim()
 function url(value: unknown, optional = false): string | undefined {
   const input = text(value)
@@ -68,23 +71,27 @@ export function transition(monitor: Monitor, original: State, result: Awaited<Re
   state.latency = state.latency.filter(p => p.time >= result.time - 43200)
   state.latency.push({ time: result.time, ping: result.ping })
   state.incidents = state.incidents.filter(i => i.end === null || i.end >= result.time - 90 * DAY)
-  const notice = (up: boolean, first: boolean, start: number, reason: string) => notices.push({ monitor, up, first, start, time: result.time, reason })
+  const notice = (up: boolean, start: number, reason: string) => notices.push({ monitor, up, start, time: result.time, reason })
   if (result.up) {
     if (last?.end === null) {
       last.end = result.time
-      if (state.notified) notice(true, false, last.start[0], 'OK')
+      if (state.notified) notice(true, last.start[0], 'OK')
     }
     state.notified = false
   } else {
     if (!wasDown || !last || last.end !== null) {
       state.incidents.push({ start: [result.time], end: null, error: [result.error] })
       state.notified = false
-    } else if (changedError) {
+    } else if (changedError && last.start.length < MAX_ERROR_SEGMENTS) {
+      // Cap per-incident error segments: a flapping error string would grow
+      // one incident's state value for up to 90 days and breach the DO's
+      // single-value limit. Past the cap the last recorded segment covers the
+      // remaining downtime; incident totals and timestamps stay exact.
       last.start.push(result.time)
       last.error.push(result.error)
     }
     if (!state.notified) {
-      notice(false, true, state.incidents.at(-1)!.start[0], result.error)
+      notice(false, state.incidents.at(-1)!.start[0], result.error)
       state.notified = true
     }
   }
@@ -92,5 +99,3 @@ export function transition(monitor: Monitor, original: State, result: Awaited<Re
   state.error = result.error
   return { state, notices }
 }
-
-const DAY = 86400

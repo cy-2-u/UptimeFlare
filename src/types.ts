@@ -19,7 +19,7 @@ export type State = {
   incidents: Incident[]
   latency: Point[]
 }
-export type Notice = { monitor: Monitor; up: boolean; first: boolean; start: number; time: number; reason: string }
+export type Notice = { monitor: Monitor; up: boolean; start: number; time: number; reason: string }
 export type Credentials = { username: string; salt: string; passwordHash: string; sessionKey: string; algorithm?: 'pbkdf2' }
 export type Settings = { title: string; timeZone: string; webhook: string }
 export interface Storage {

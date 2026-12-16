@@ -378,7 +378,10 @@ function initStatusPage(bootstrap) {
             }
           }
           const agoEl = $('[data-ago]', card)
-          if (agoEl && summary.checked) agoEl.textContent = fmtAgo(summary.checked) + '前检查'
+          if (agoEl && summary.checked) {
+            bootstrap.checkedAt[id] = summary.checked
+            agoEl.textContent = fmtAgo(summary.checked) + '前检查'
+          }
           if (summary.latency == null) return
           const latency = $('[data-latency]', card)
           latency.textContent = summary.latency + 'ms'
@@ -764,8 +767,6 @@ function initManagePage(bootstrap) {
 function initLoginPage() {
   const form = $('#login-form')
   if (!form) return
-  const submitButton = $('[data-submit]', form)
-  submitButton.disabled = false
   form.addEventListener('submit', async event => {
     event.preventDefault()
     const message = $('[data-message]', form)

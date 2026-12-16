@@ -60,7 +60,7 @@ test('a queued backlog drains without new events: 25 old notices leave in 10/10/
   const engine = new Engine(storage, network, settings)
   // Seed the queue with 25 stale notices; no monitor ever produces a new one.
   // Zero-padded ids keep the per-URL assertion free of prefix collisions.
-  const stale = Array.from({ length: 25 }, (_, i) => ({ monitor, up: false, first: false, start: 1, time: i, reason: `stale-${String(i).padStart(2, '0')}` }))
+  const stale = Array.from({ length: 25 }, (_, i) => ({ monitor, up: false, start: 1, time: i, reason: `stale-${String(i).padStart(2, '0')}` }))
   await storage.put({ notices: stale })
   const remaining: number[] = [25]
   let round = 0
@@ -83,7 +83,7 @@ test('a paused (blank-webhook) queue must not re-arm the alarm every second', as
   const storage = new Kernel(); t.after(() => storage.close())
   const network = new Network()
   // Zero monitors: the only work in every round is the queued notice.
-  await storage.put({ monitors: [], notices: [{ monitor, up: false, first: true, start: 1, time: 1, reason: 'paused' }] })
+  await storage.put({ monitors: [], notices: [{ monitor, up: false, start: 1, time: 1, reason: 'paused' }] })
   const blank = new Engine(storage, network, { ...settings, webhook: '' })
   // Round 1: nothing sent, queue intact, and the alarm lands on the next 10-min
   // tick — not 1 second away. The buggy condition armed +1000ms here.
@@ -101,25 +101,33 @@ test('a paused (blank-webhook) queue must not re-arm the alarm every second', as
 test('an overflowing notice queue keeps the newest 200 so one write cannot breach the storage wall', async t => {
   const storage = new Kernel(); t.after(() => storage.close())
   const network = new Network()
-  const stale = Array.from({ length: 210 }, (_, i) => ({ monitor, up: false, first: false, start: 1, time: i, reason: `old-${String(i).padStart(3, '0')}` }))
+  // Queue order is head = newest (the next batch to send), tail = oldest.
+  const stale = Array.from({ length: 210 }, (_, i) => {
+    const index = 209 - i
+    return { monitor, up: false, start: 1, time: index, reason: `old-${String(index).padStart(3, '0')}` }
+  })
   await storage.put({ notices: stale, monitors: [monitor] })
   const engine = new Engine(storage, network, { ...settings, webhook: '' })
   await engine.run()
-  // The queue is trimmed to the newest 200 and the round's state writes still
-  // land — the pre-fix behavior let the queue grow until the DO's 8MB value
-  // wall made every write throw, taking state and lastUpdate down with it.
+  // The queue keeps its newest 200 from the head; the 10 oldest at the tail
+  // are shed, so a later replay still leads with recent events. The round's
+  // state writes land even at the cap — an unbounded queue used to breach the
+  // DO's 8MB value wall and take state and lastUpdate down with it.
   const queue = (await storage.get<any[]>('notices'))!
   assert.equal(queue.length, 200)
-  assert.equal(queue[0].reason, 'old-010')
-  assert.equal(queue[199].reason, 'old-209')
+  assert.equal(queue[0].reason, 'old-209')
+  assert.equal(queue[199].reason, 'old-010')
   assert.ok(await storage.get('lastUpdate'))
 })
 
 test('a fresh outage jumps the queue: new notices send before the stored backlog', async t => {
   const storage = new Kernel(); t.after(() => storage.close())
   const network = new Network()
-  // A paused queue holds 200 old notices; then a new monitor goes down.
-  const stale = Array.from({ length: 200 }, (_, i) => ({ monitor: { ...monitor, id: `old${String(i).padStart(3, '0')}` }, up: false, first: true, start: 1, time: i, reason: `old-${String(i).padStart(3, '0')}` }))
+  // A paused queue holds 200 old notices (head = newest); then a new monitor goes down.
+  const stale = Array.from({ length: 200 }, (_, i) => {
+    const index = 199 - i
+    return { monitor: { ...monitor, id: `old${String(index).padStart(3, '0')}` }, up: false, start: 1, time: index, reason: `old-${String(index).padStart(3, '0')}` }
+  })
   const fresh = { ...monitor, id: 'fresh', name: '新站' }
   await storage.put({ notices: stale, monitors: [fresh] })
   const engine = new Engine(storage, network, { ...settings, webhook: '' })
@@ -128,6 +136,10 @@ test('a fresh outage jumps the queue: new notices send before the stored backlog
   const queue = (await storage.get<any[]>('notices'))!
   assert.equal(queue.length, 200)
   assert.equal(queue[0].monitor.id, 'fresh') // the fresh event keeps a head seat
+  // The seat comes from the oldest tail (old-000), never the newest stored
+  // backlog (old-199) — overflow must not evict the next-most-recent event.
+  assert.equal(queue[1].reason, 'old-199')
+  assert.equal(queue[199].reason, 'old-001')
   // A replay ships newest-first: the fresh outage must lead batch one, not
   // wait behind 200 stale notices (its value decays by the minute).
   const live = new Engine(storage, network, settings)
@@ -139,7 +151,7 @@ test('a dead webhook consumes nothing: the notice stays queued and rides the nex
   const storage = new Kernel(); t.after(() => storage.close())
   const network = new Network()
   network.hookStatuses = [503]
-  await storage.put({ monitors: [], notices: [{ monitor, up: false, first: true, start: 1, time: 1, reason: 'down' }] })
+  await storage.put({ monitors: [], notices: [{ monitor, up: false, start: 1, time: 1, reason: 'down' }] })
   const engine = new Engine(storage, network, settings)
   const started = network.now()
   await engine.run()
@@ -158,7 +170,7 @@ test('a dead webhook consumes nothing: the notice stays queued and rides the nex
 test('a mid-batch webhook failure keeps the failed notice and the tail for the continuation round', async t => {
   const storage = new Kernel(); t.after(() => storage.close())
   const network = new Network()
-  const stale = Array.from({ length: 12 }, (_, i) => ({ monitor, up: false, first: false, start: 1, time: i, reason: `mid-${String(i).padStart(2, '0')}` }))
+  const stale = Array.from({ length: 12 }, (_, i) => ({ monitor, up: false, start: 1, time: i, reason: `mid-${String(i).padStart(2, '0')}` }))
   await storage.put({ notices: stale })
   network.hookStatuses = [200, 200, 200, 503]
   const engine = new Engine(storage, network, settings)

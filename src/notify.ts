@@ -8,7 +8,7 @@ function message(notice: Notice, timeZone: string) {
   const minutes = Math.round((notice.time - notice.start) / 60)
   return notice.up
     ? { title: `🟢 [${notice.monitor.name}] 已恢复`, body: `服务自 ${time} 起恢复可用，本次中断持续 ${minutes} 分钟。` }
-    : { title: `🔴 [${notice.monitor.name}] ${notice.first ? '已宕机' : '依然宕机'}`, body: `服务自 ${start} 起不可用（已持续 ${minutes} 分钟）。\n原因: ${notice.reason}` }
+    : { title: `🔴 [${notice.monitor.name}] 已宕机`, body: `服务自 ${start} 起不可用（已持续 ${minutes} 分钟）。\n原因: ${notice.reason}` }
 }
 export async function notify(notice: Notice, config: Settings, runtime: Runtime) {
   const { title, body } = message(notice, config.timeZone)

@@ -7,16 +7,24 @@ const TICK = 600000
 export class Engine {
   private tail: Promise<unknown> = Promise.resolve()
   private running?: Promise<void>
+  private ready: Promise<void>
   // Edited monitors skip the interval gate for one round: a changed target
   // must not keep showing the old address's result for up to ten minutes.
   private forceNext = new Set<string>()
   private config: Settings
   constructor(private storage: Storage, private runtime: Runtime, defaults: Settings) {
     // Live settings come from storage; a fresh install seeds the factory
-    // defaults. The load is queued on the same serial lane as rounds, so an
-    // alarm firing right after construction never reads half-initialized config.
+    // defaults. The load is queued on the same serial lane as rounds, and
+    // readers await ready so a cold start never serves half-initialized config.
     this.config = defaults
-    this.serial(() => storage.get<Settings>('settings').then(s => { if (s) this.config = s }))
+    this.ready = this.serial(async () => {
+      try {
+        const stored = await storage.get<Settings>('settings')
+        if (stored) this.config = stored
+      } catch (error) {
+        console.error('Settings load failed:', error)
+      }
+    })
   }
   private serial<T>(fn: () => Promise<T>): Promise<T> {
     const task = this.tail.then(fn)
@@ -85,17 +93,13 @@ export class Engine {
           }
         }))
         const stored = (await this.storage.get<Notice[]>('notices')) ?? []
-        // New events are fresher than anything queued: they take the head seats,
-        // so a replay ships newest-first and a fresh outage never waits behind
-        // the whole backlog. Trimming keeps every new notice (≤100 per round by
-        // the monitor cap) and pads with the stored tail; with no new events the
-        // stored newest 200 survive — past the DO's 8MB single-value wall the
-        // write would start throwing, taking state and lastUpdate down with it.
-        // Losing the oldest stored notices beats losing all monitoring.
-        const room = Math.max(0, 200 - notices.length)
-        const pending = notices.length
-          ? [...notices, ...(room ? stored.slice(-room) : [])]
-          : stored.length > 200 ? stored.slice(-200) : stored
+        // New events are fresher than anything queued: they take the head
+        // seats, and the cap keeps the newest 200 from the head (shedding the
+        // oldest tail) so a replay ships newest-first. An unbounded queue
+        // would eventually breach the DO's 8MB single-value wall, taking
+        // state and lastUpdate down with it; losing the oldest stored notices
+        // beats losing all monitoring.
+        const pending = [...notices, ...stored].slice(0, 200)
         if (pending.length) changes.notices = pending
         changes.lastUpdate = Math.floor(this.runtime.now() / 1000)
         await this.storage.put(changes)
@@ -129,9 +133,9 @@ export class Engine {
     void task.finally(() => { if (this.running === task) this.running = undefined }).catch(() => undefined)
     return task
   }
-  async snapshot(id?: string) {
+  async snapshot(id?: string, full = id !== undefined) {
+    await this.ready
     const monitors = await this.monitors()
-    const full = id !== undefined
     const selected = id ? monitors.filter(m => m.id === id) : monitors
     if (id && !selected.length) throw new HttpError('未找到监测项', 404)
     const now = Math.floor(this.runtime.now() / 1000)
@@ -171,10 +175,12 @@ export class Engine {
     const admin = await this.storage.get<Credentials>('admin')
     if (!await authenticated(admin, cookie, this.runtime.now())) throw new HttpError('请先登录', 401)
     if (path === '/api/settings') {
-      // Queue behind the constructor's settings load: a cold-start GET that
-      // outraced it would report factory defaults — and saving the manage form
-      // from that view would overwrite the live settings with them.
-      if (method === 'GET') return this.serial(async () => ({ data: this.config }))
+      if (method === 'GET') {
+        // Only the constructor's settings load gates a read: waiting on the
+        // full serial lane would queue the manage page behind a probe round.
+        await this.ready
+        return { data: this.config }
+      }
       if (method === 'PUT') return this.serial(async () => {
         const title = String(input.title ?? '').trim()
         if (!title || title.length > 80) throw new HttpError('标题需要 1 到 80 个字符')
@@ -186,9 +192,12 @@ export class Engine {
         if (webhook) try { if (!['http:', 'https:'].includes(new URL(webhook).protocol)) throw Error() } catch { throw new HttpError('通知地址需要是有效的 HTTP 或 HTTPS URL') }
         // Persist first, then cache: if the write fails, the live config must
         // stay in sync with storage instead of forking ahead of it.
+        const previousWebhook = this.config.webhook
         const next = { title, timeZone, webhook }
         await this.storage.put({ settings: next })
         this.config = next
+        // Configuring a webhook wakes a paused queue instead of waiting a tick.
+        if (webhook && webhook !== previousWebhook) await this.ensureAlarmSoon()
         return { data: this.config }
       })
       throw new HttpError('不支持的方法', 405)

@@ -15,8 +15,8 @@ export class MonitorScheduler extends DurableObject<Env> {
     const storage = ctx.storage as unknown as Storage
     this.engine = new Engine(storage, { now: Date.now, fetch: globalThis.fetch.bind(globalThis), sleep: ms => new Promise(resolve => setTimeout(resolve, ms)) }, settings)
   }
-  async snapshot(id?: string) {
-    try { return { data: await this.engine.snapshot(id), error: undefined } }
+  async snapshot(id?: string, full?: boolean) {
+    try { return { data: await this.engine.snapshot(id, full), error: undefined } }
     catch (error) {
       if (!(error instanceof HttpError)) throw error
       return { data: undefined, error: { message: error.message, status: error.status } }
@@ -159,15 +159,19 @@ export async function handle(request: Request, env: Env, ctx: ExecutionContext):
     if (!['/api/view', '/api/data', '/api/status', '/api/badge'].includes(path)) return json({ error: 'not found' }, 404)
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, OPTIONS' } })
     if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405)
-    const id = ['/api/status', '/api/view'].includes(path) ? url.searchParams.get('id') ?? undefined : undefined
-    // Cache keys ignore cookies and irrelevant query parameters, and never cache admin responses.
+    const rawId = ['/api/status', '/api/view'].includes(path) ? url.searchParams.get('id') : null
+    const id = rawId || undefined
+    // Cache keys ignore cookies and irrelevant query parameters (and an empty
+    // id is no id), and never cache admin responses.
     const key = new URL(url.origin + path)
     if (id) key.searchParams.set('id', id)
     if (path === '/api/badge') for (const name of ['id', 'label']) if (url.searchParams.has(name)) key.searchParams.set(name, url.searchParams.get(name)!)
     const cache = caches.default
     const cached = await cache.match(key.href)
     if (cached) return cached
-    const result = await backend.snapshot(id)
+    // /api/status is the history API: its latency map is populated for every
+    // monitor even without an id filter.
+    const result = await backend.snapshot(id, path === '/api/status')
     if (result.error) throw new HttpError(result.error.message, result.error.status)
     const snapshot = result.data!
     let data: unknown = snapshot

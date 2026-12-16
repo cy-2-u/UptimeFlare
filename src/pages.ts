@@ -197,7 +197,7 @@ export function loginPage(hasAdmin: boolean) {
 <form class="form" id="login-form" data-has-admin="${hasAdmin}">
 <label class="field"><span>账号</span><input name="username" autocomplete="username"></label>
 <label class="field"><span>密码</span><input name="password" type="password" autocomplete="${isSetup ? 'new-password' : 'current-password'}"></label>
-<button type="submit" class="btn primary wide" data-submit disabled>${isSetup ? '创建管理员' : '登录'}</button>
+<button type="submit" class="btn primary wide" data-submit>${isSetup ? '创建管理员' : '登录'}</button>
 <p class="form-message" data-message></p>
 </form>
 </section></div>`
