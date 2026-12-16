@@ -592,6 +592,10 @@ main { width: 100%; max-width: 76rem; margin: 0 auto; padding: 1.75rem 1rem 3rem
 .pct-unit { color: var(--faint); font-weight: 400; }
 .bars { display: flex; align-items: flex-end; justify-content: space-between; gap: 3px; height: 28px; margin-top: 0.45rem; }
 .bars.wide { height: 38px; }
+@media (max-width: 700px) {
+  .bars.wide { gap: 1px; }
+  .bars.wide .bar { min-width: 0; border-radius: 1px; }
+}
 .bar {
   position: relative;
   flex: 1;
